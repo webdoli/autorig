@@ -1,0 +1,34 @@
+# 개발용 Docker Compose 오버라이드 파일
+version: '3.8'
+
+services:
+  backend:
+    volumes:
+      - ./backend:/app
+    environment:
+      - DEBUG=true
+      - PYTHONPATH=/app
+    command: uvicorn main:app --host 0.0.0.0 --port 8000 --reload
+
+  frontend:
+    volumes:
+      - ./frontend:/app
+      - /app/node_modules
+    environment:
+      - CHOKIDAR_USEPOLLING=true
+      - REACT_APP_API_URL=http://localhost:8000
+    command: npm start
+
+  character-generator:
+    volumes:
+      - ./3d-generation:/app
+    environment:
+      - DEBUG=true
+      - PYTHONPATH=/app
+
+  auto-rigger:
+    volumes:
+      - ./auto-rigging:/app
+    environment:
+      - DEBUG=true
+      - PYTHONPATH=/app

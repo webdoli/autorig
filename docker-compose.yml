@@ -1,0 +1,80 @@
+version: '3.8'
+
+services:
+  # FastAPI Backend
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./shared:/app/shared
+    environment:
+      - PYTHONPATH=/app
+    depends_on:
+      - redis
+    networks:
+      - autorig-network
+
+  # 3D Character Generation Service
+  character-generator:
+    build:
+      context: ./3d-generation
+      dockerfile: Dockerfile
+    volumes:
+      - ./shared:/app/shared
+    environment:
+      - PYTHONPATH=/app
+      - CUDA_VISIBLE_DEVICES=0
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+    networks:
+      - autorig-network
+
+  # Auto-rigging Service
+  auto-rigger:
+    build:
+      context: ./auto-rigging
+      dockerfile: Dockerfile
+    volumes:
+      - ./shared:/app/shared
+    environment:
+      - DISPLAY=:99
+      - PYTHONPATH=/app
+    networks:
+      - autorig-network
+
+  # Frontend
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    ports:
+      - "3000:3000"
+    environment:
+      - REACT_APP_API_URL=http://localhost:8000
+    depends_on:
+      - backend
+    networks:
+      - autorig-network
+
+  # Redis for task queue
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    networks:
+      - autorig-network
+
+networks:
+  autorig-network:
+    driver: bridge
+
+volumes:
+  shared-data:
