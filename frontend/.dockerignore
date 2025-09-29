@@ -1,0 +1,2 @@
+# Docker 빌드 시 node_modules 폴더는 제외합니다.
+node_modules/

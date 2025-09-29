@@ -10,6 +10,7 @@ import redis
 import json
 from typing import Optional
 import uvicorn
+import struct
 
 app = FastAPI(title="AutoRig 3D Character Generator", version="1.0.0")
 
@@ -152,15 +153,132 @@ async def auto_rig_character(task_id: str, character_file: str) -> Optional[str]
         # 시뮬레이션을 위한 대기 시간
         await asyncio.sleep(3)
         
-        # 더미 리깅된 파일 생성
-        with open(output_file, "w") as f:
-            f.write("# Rigged 3D Character Model\n")
+        # 더미 GLB 파일 생성 (최소한의 유효한 GLB 구조)
+        # 실제로는 리깅 서비스에서 생성된 GLB를 받아옴
+        create_dummy_glb(output_file)
         
         return str(output_file)
         
     except Exception as e:
         print(f"Auto-rigging error: {e}")
         return None
+
+
+def create_dummy_glb(output_path):
+    """유효한 더미 GLB 파일 생성"""
+    
+    # 최소한의 GLB 헤더와 JSON 청크를 가진 유효한 GLB 파일 생성
+    # 실제 환경에서는 이 부분이 Blender/리깅 서비스에서 생성됩니다
+    
+    json_data = {
+        "asset": {"version": "2.0"},
+        "scene": 0,
+        "scenes": [{"nodes": [0]}],
+        "nodes": [
+            {
+                "mesh": 0,
+                "name": "Dummy_Character"
+            }
+        ],
+        "meshes": [
+            {
+                "primitives": [
+                    {
+                        "attributes": {
+                            "POSITION": 0
+                        },
+                        "indices": 1
+                    }
+                ]
+            }
+        ],
+        "accessors": [
+            {
+                "bufferView": 0,
+                "componentType": 5126,
+                "count": 8,
+                "type": "VEC3",
+                "max": [1.0, 1.0, 1.0],
+                "min": [-1.0, -1.0, -1.0]
+            },
+            {
+                "bufferView": 1,
+                "componentType": 5123,
+                "count": 36,
+                "type": "SCALAR"
+            }
+        ],
+        "bufferViews": [
+            {
+                "buffer": 0,
+                "byteOffset": 0,
+                "byteLength": 96,
+                "target": 34962
+            },
+            {
+                "buffer": 0,
+                "byteOffset": 96,
+                "byteLength": 72,
+                "target": 34963
+            }
+        ],
+        "buffers": [
+            {
+                "byteLength": 168
+            }
+        ]
+    }
+    
+    json_str = json.dumps(json_data, separators=(',', ':'))
+    json_bytes = json_str.encode('utf-8')
+    
+    # JSON 청크 패딩
+    json_padding = 4 - (len(json_bytes) % 4) if len(json_bytes) % 4 != 0 else 0
+    json_bytes += b' ' * json_padding
+    
+    # 간단한 큐브 메쉬 데이터
+    vertices = [
+        -1.0, -1.0,  1.0,  # 0
+         1.0, -1.0,  1.0,  # 1
+         1.0,  1.0,  1.0,  # 2
+        -1.0,  1.0,  1.0,  # 3
+        -1.0, -1.0, -1.0,  # 4
+         1.0, -1.0, -1.0,  # 5
+         1.0,  1.0, -1.0,  # 6
+        -1.0,  1.0, -1.0   # 7
+    ]
+    
+    indices = [
+        0, 1, 2, 2, 3, 0,  # front
+        1, 5, 6, 6, 2, 1,  # right
+        7, 6, 5, 5, 4, 7,  # back
+        4, 0, 3, 3, 7, 4,  # left
+        4, 5, 1, 1, 0, 4,  # bottom
+        3, 2, 6, 6, 7, 3   # top
+    ]
+    
+    # 버이너리 데이터 생성
+    vertex_data = b''
+    for v in vertices:
+        vertex_data += struct.pack('<f', v)
+    
+    index_data = b''
+    for i in indices:
+        index_data += struct.pack('<H', i)
+    
+    binary_data = vertex_data + index_data
+    
+    # 바이너리 청크 패딩
+    binary_padding = 4 - (len(binary_data) % 4) if len(binary_data) % 4 != 0 else 0
+    binary_data += b'\x00' * binary_padding
+    
+    # GLB 파일 구조
+    glb_header = struct.pack('<III', 0x46546C67, 2, 12 + 8 + len(json_bytes) + 8 + len(binary_data))
+    json_chunk = struct.pack('<II', len(json_bytes), 0x4E4F534A) + json_bytes
+    binary_chunk = struct.pack('<II', len(binary_data), 0x004E4942) + binary_data
+    
+    with open(output_path, 'wb') as f:
+        f.write(glb_header + json_chunk + binary_chunk)
 
 
 def update_task_status(task_id: str, status: str, progress: int, message: str, output_file: str = None):
