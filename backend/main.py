@@ -11,6 +11,11 @@ import json
 from typing import Optional
 import uvicorn
 import struct
+import logging
+
+# 로깅 설정
+logging.basicConfig(level=logging.INFO)
+logger = logging.getLogger(__name__)
 
 app = FastAPI(title="AutoRig 3D Character Generator", version="1.0.0")
 
@@ -124,44 +129,150 @@ async def generate_3d_character(task_id: str, input_file: str) -> Optional[str]:
     """3D 캐릭터 생성 서비스 호출"""
     
     try:
-        # 3D 생성 서비스와 통신 (여기서는 시뮬레이션)
-        # 실제로는 character-generator 서비스에 HTTP 요청을 보냄
+        import aiohttp
         
-        output_file = OUTPUT_DIR / f"{task_id}_character.obj"
+        # 3D 생성 서비스 URL (Docker 내부 네트워크)
+        service_url = "http://character-generator:5000"
         
-        # 시뮬레이션을 위한 대기 시간
-        await asyncio.sleep(5)
+        logger.info(f"Calling 3D generation service for task {task_id}")
         
-        # 더미 3D 파일 생성 (실제로는 Trellis 결과)
-        with open(output_file, "w") as f:
-            f.write("# Generated 3D Character Model\n")
+        # 파일을 서비스에 전송
+        async with aiohttp.ClientSession() as session:
+            with open(input_file, 'rb') as f:
+                data = aiohttp.FormData()
+                data.add_field('file', f, filename=os.path.basename(input_file))
+                data.add_field('task_id', task_id)
+                
+                try:
+                    async with session.post(
+                        f"{service_url}/generate", 
+                        data=data,
+                        timeout=aiohttp.ClientTimeout(total=300)  # 5분 타임아웃
+                    ) as response:
+                        if response.status == 200:
+                            result = await response.json()
+                            output_file = result.get('output_file')
+                            
+                            logger.info(f"3D generation completed: {output_file}")
+                            return output_file
+                        else:
+                            error_text = await response.text()
+                            logger.error(f"3D generation service error: {error_text}")
+                            return None
+                            
+                except asyncio.TimeoutError:
+                    logger.error("3D generation service timeout")
+                    return None
+                except Exception as e:
+                    logger.error(f"3D generation service communication error: {e}")
+                    # 서비스가 없으면 더미 파일 생성
+                    return await generate_dummy_3d(task_id)
         
-        return str(output_file)
-        
+    except ImportError:
+        logger.warning("aiohttp not installed, using dummy generation")
+        return await generate_dummy_3d(task_id)
     except Exception as e:
-        print(f"3D generation error: {e}")
-        return None
+        logger.error(f"3D generation error: {e}")
+        return await generate_dummy_3d(task_id)
+
+
+async def generate_dummy_3d(task_id: str) -> str:
+    """더미 3D 파일 생성 (개발/테스트용)"""
+    
+    output_file = OUTPUT_DIR / f"{task_id}_character.obj"
+    
+    # 시뮬레이션을 위한 대기 시간
+    await asyncio.sleep(5)
+    
+    # 더미 OBJ 파일 생성 
+    with open(output_file, "w") as f:
+        f.write("""# Generated 3D Character Model (Dummy)
+# This is a simple cube for testing
+v 0.0 0.0 0.0
+v 1.0 0.0 0.0  
+v 1.0 1.0 0.0
+v 0.0 1.0 0.0
+v 0.0 0.0 1.0
+v 1.0 0.0 1.0
+v 1.0 1.0 1.0
+v 0.0 1.0 1.0
+
+f 1 2 3 4
+f 5 6 7 8
+f 1 2 6 5
+f 2 3 7 6
+f 3 4 8 7
+f 4 1 5 8
+""")
+    
+    return str(output_file)
 
 
 async def auto_rig_character(task_id: str, character_file: str) -> Optional[str]:
     """자동 리깅 서비스 호출"""
     
     try:
-        # 자동 리깅 서비스와 통신
-        output_file = OUTPUT_DIR / f"{task_id}_rigged.glb"
+        try:
+            import aiohttp
+        except ImportError:
+            logger.warning("aiohttp not installed, using dummy rigging")
+            return await create_dummy_rigged_file(task_id)
         
-        # 시뮬레이션을 위한 대기 시간
-        await asyncio.sleep(3)
+        # 자동 리깅 서비스 URL (Docker 내부 네트워크)
+        service_url = "http://auto-rigger:5001"
         
-        # 더미 GLB 파일 생성 (최소한의 유효한 GLB 구조)
-        # 실제로는 리깅 서비스에서 생성된 GLB를 받아옴
-        create_dummy_glb(output_file)
+        logger.info(f"Calling auto-rigging service for task {task_id}")
         
-        return str(output_file)
+        # 3D 파일을 리깅 서비스에 전송
+        async with aiohttp.ClientSession() as session:
+            with open(character_file, 'rb') as f:
+                data = aiohttp.FormData()
+                data.add_field('file', f, filename=os.path.basename(character_file))
+                data.add_field('task_id', task_id)
+                
+                try:
+                    async with session.post(
+                        f"{service_url}/rig", 
+                        data=data,
+                        timeout=aiohttp.ClientTimeout(total=300)  # 5분 타임아웃
+                    ) as response:
+                        if response.status == 200:
+                            result = await response.json()
+                            output_file = result.get('output_file')
+                            
+                            logger.info(f"Auto-rigging completed: {output_file}")
+                            return output_file
+                        else:
+                            error_text = await response.text()
+                            logger.error(f"Auto-rigging service error: {error_text}")
+                            return await create_dummy_rigged_file(task_id)
+                            
+                except asyncio.TimeoutError:
+                    logger.error("Auto-rigging service timeout")
+                    return await create_dummy_rigged_file(task_id)
+                except Exception as e:
+                    logger.error(f"Auto-rigging service communication error: {e}")
+                    return await create_dummy_rigged_file(task_id)
         
     except Exception as e:
-        print(f"Auto-rigging error: {e}")
-        return None
+        logger.error(f"Auto-rigging error: {e}")
+        return await create_dummy_rigged_file(task_id)
+
+
+async def create_dummy_rigged_file(task_id: str) -> str:
+    """더미 리깅된 GLB 파일 생성"""
+    
+    output_file = OUTPUT_DIR / f"{task_id}_rigged.glb"
+    
+    # 시뮬레이션을 위한 대기 시간
+    await asyncio.sleep(3)
+    
+    logger.info(f"Creating dummy rigged GLB file: {output_file}")
+    
+    # 유효한 더미 GLB 파일 생성
+    create_dummy_glb(output_file)
+    
+    return str(output_file)
 
 
 def create_dummy_glb(output_path):

@@ -42,5 +42,8 @@ ENV CUDA_VISIBLE_DEVICES=0
 # GPU 테스트를 위한 스크립트 생성
 RUN echo '#!/bin/bash\necho "Testing CUDA..."\npython -c "import torch; print(f\"CUDA available: {torch.cuda.is_available()}\"); print(f\"GPU count: {torch.cuda.device_count()}\")"\nexec "$@"' > /entrypoint.sh && chmod +x /entrypoint.sh
 
+# 포트 노출
+EXPOSE 5000
+
 ENTRYPOINT ["/entrypoint.sh"]
-CMD ["python", "character_generator.py"]
+CMD ["python", "api_server.py"]

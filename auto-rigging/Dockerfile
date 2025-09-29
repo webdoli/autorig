@@ -16,6 +16,10 @@ RUN apt-get update && apt-get install -y \
     curl \
     && rm -rf /var/lib/apt/lists/*
 
+# Python 의존성 설치
+COPY requirements.txt .
+RUN pip3 install --no-cache-dir -r requirements.txt
+
 # Blender 버전 확인 및 Python 모듈 경로 설정
 RUN blender --version
 
@@ -31,5 +35,8 @@ RUN chmod +x autorig.py
 # 테스트 스크립트 생성
 RUN echo '#!/bin/bash\necho "Testing Blender..."\nblender --version\necho "Testing Python in Blender..."\nblender --background --python-expr "import bpy; print(f\"Blender version: {bpy.app.version}\")"' > /test.sh && chmod +x /test.sh
 
+# 포트 노출
+EXPOSE 5001
+
 ENTRYPOINT ["/entrypoint.sh"]
-CMD ["/test.sh"]
+CMD ["python3", "rigging_server.py"]

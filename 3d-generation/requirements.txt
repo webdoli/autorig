@@ -8,6 +8,9 @@ scipy==1.11.4
 scikit-image==0.22.0
 matplotlib==3.7.2
 opencv-python==4.8.1.78
+fastapi==0.104.1
+uvicorn[standard]==0.24.0
+python-multipart==0.0.6
 
 # Trellis 관련 패키지들 (실제 설치 시 추가)
 # git+https://github.com/trellis-team/trellis.git
