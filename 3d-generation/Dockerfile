@@ -43,7 +43,7 @@ ENV CUDA_VISIBLE_DEVICES=0
 RUN echo '#!/bin/bash\necho "Testing CUDA..."\npython -c "import torch; print(f\"CUDA available: {torch.cuda.is_available()}\"); print(f\"GPU count: {torch.cuda.device_count()}\")"\nexec "$@"' > /entrypoint.sh && chmod +x /entrypoint.sh
 
 # 포트 노출
-EXPOSE 5000
+EXPOSE 8001
 
 ENTRYPOINT ["/entrypoint.sh"]
-CMD ["python", "api_server.py"]
+CMD ["python", "character_generator.py"]
