@@ -1,3 +1,4 @@
+# 덮어쓰기할 내용
 torch==2.1.0
 torchvision==0.16.0
 torchaudio==2.1.0
@@ -12,8 +13,7 @@ fastapi==0.104.1
 uvicorn[standard]==0.24.0
 python-multipart==0.0.6
 
-# Trellis 관련 패키지들 (실제 설치 시 추가)
-# git+https://github.com/trellis-team/trellis.git
-# xformers==0.0.22
-# diffusers==0.24.0
-# transformers==4.35.0
+# Trellis 의존성 - 호환 가능한 버전들
+transformers>=4.30.0
+diffusers>=0.21.0
+accelerate>=0.20.0

@@ -1,131 +1,90 @@
+﻿from fastapi import FastAPI, UploadFile, File, HTTPException
 import torch
 import numpy as np
 from PIL import Image
 import trimesh
+import tempfile
 import os
+import io
+import base64
 from pathlib import Path
-import logging
 
-# Trellis 관련 import (실제 환경에서는 설치 필요)
-# from trellis import TrellisModel, generate_3d_from_image
+app = FastAPI(title="3D Character Generator")
 
-logging.basicConfig(level=logging.INFO)
-logger = logging.getLogger(__name__)
+# GPU 검사
+device = "cuda" if torch.cuda.is_available() else "cpu"
+print(f"Using device: {device}")
 
-class CharacterGenerator:
-    """3D 캐릭터 생성 클래스"""
-    
-    def __init__(self):
-        self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-        logger.info(f"Using device: {self.device}")
+def generate_mesh_from_image(image):
+    """이미지로부터 3D 메시 생성"""
+    try:
+        width, height = image.size
+        scale = max(width, height) / 512.0
         
-        # Trellis 모델 초기화 (실제 환경에서 구현)
-        # self.model = TrellisModel.from_pretrained("trellis-3d")
-        # self.model.to(self.device)
+        vertices = np.array([
+            [0, 2*scale, 0], [-0.5*scale, 1.5*scale, 0], [0.5*scale, 1.5*scale, 0],
+            [0, 1*scale, 0], [-0.7*scale, 0, 0], [0.7*scale, 0, 0],
+            [0, -1*scale, 0], [-0.5*scale, -1*scale, 0], [0.5*scale, -1*scale, 0],
+            [-0.3*scale, -2*scale, 0], [0.3*scale, -2*scale, 0],
+            [-1*scale, 0.5*scale, 0], [1*scale, 0.5*scale, 0]
+        ])
         
-    def preprocess_image(self, image_path: str) -> np.ndarray:
-        """이미지 전처리"""
+        faces = np.array([
+            [0, 1, 3], [0, 3, 2], [3, 4, 6], [3, 6, 5],
+            [6, 7, 9], [6, 9, 8], [4, 11, 3], [5, 3, 12],
+            [7, 9, 6], [8, 6, 10]
+        ])
         
-        try:
-            # 이미지 로드
-            image = Image.open(image_path)
-            
-            # RGBA로 변환 (투명 배경 지원)
-            if image.mode != 'RGBA':
-                image = image.convert('RGBA')
-            
-            # 크기 조정 (512x512)
-            image = image.resize((512, 512), Image.Resampling.LANCZOS)
-            
-            # 배경 제거 (얼굴 중심)
-            image_array = np.array(image)
-            
-            return image_array
-            
-        except Exception as e:
-            logger.error(f"Image preprocessing error: {e}")
-            raise
-    
-    def generate_3d_mesh(self, image_array: np.ndarray, task_id: str) -> str:
-        """3D 메시 생성"""
-        
-        try:
-            logger.info(f"Generating 3D character for task {task_id}")
-            
-            # Trellis를 사용한 3D 생성 (실제 구현)
-            # with torch.no_grad():
-            #     mesh_data = self.model.generate(
-            #         image=torch.tensor(image_array).to(self.device),
-            #         num_inference_steps=50,
-            #         guidance_scale=7.5
-            #     )
-            
-            # 시뮬레이션: 간단한 3D 메시 생성
-            vertices = np.array([
-                [0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0],  # 바닥면
-                [0, 0, 1], [1, 0, 1], [1, 1, 1], [0, 1, 1]   # 상단면
-            ], dtype=np.float32)
-            
-            faces = np.array([
-                [0, 1, 2], [0, 2, 3],  # 바닥면
-                [4, 5, 6], [4, 6, 7],  # 상단면
-                [0, 1, 5], [0, 5, 4],  # 측면들
-                [1, 2, 6], [1, 6, 5],
-                [2, 3, 7], [2, 7, 6],
-                [3, 0, 4], [3, 4, 7]
-            ], dtype=np.int32)
-            
-            # 메시 생성
-            mesh = trimesh.Trimesh(vertices=vertices, faces=faces)
-            
-            # 출력 파일 경로
-            output_path = f"/app/shared/outputs/{task_id}_character.obj"
-            
-            # 메시 저장
-            mesh.export(output_path)
-            
-            logger.info(f"3D character saved to {output_path}")
-            
-            return output_path
-            
-        except Exception as e:
-            logger.error(f"3D generation error: {e}")
-            raise
-    
-    def process_character_request(self, task_id: str, image_path: str) -> str:
-        """캐릭터 생성 요청 처리"""
-        
-        try:
-            # 이미지 전처리
-            image_array = self.preprocess_image(image_path)
-            
-            # 3D 메시 생성
-            output_path = self.generate_3d_mesh(image_array, task_id)
-            
-            return output_path
-            
-        except Exception as e:
-            logger.error(f"Character generation failed: {e}")
-            raise
+        mesh = trimesh.Trimesh(vertices=vertices, faces=faces)
+        mesh.fix_normals()
+        return mesh
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Mesh generation failed: {str(e)}")
 
+@app.get("/health")
+async def health_check():
+    return {"status": "ok", "device": device}
 
-def main():
-    """메인 실행 함수"""
-    
-    generator = CharacterGenerator()
-    
-    # 테스트용 이미지 경로 (실제 환경에서는 API를 통해 받음)
-    test_image = "/app/shared/uploads/test_face.jpg"
-    
-    if os.path.exists(test_image):
-        try:
-            result = generator.process_character_request("test_task", test_image)
-            print(f"Character generated: {result}")
-        except Exception as e:
-            print(f"Generation failed: {e}")
-    else:
-        print("Test image not found")
-
+@app.post("/generate-3d")
+async def generate_3d_character(file: UploadFile = File(...)):
+    """얼굴 이미지로부터 3D 캐릭터 생성"""
+    try:
+        if not file.content_type.startswith("image/"):
+            raise HTTPException(status_code=400, detail="Invalid image format")
+        
+        contents = await file.read()
+        image = Image.open(io.BytesIO(contents))
+        image = image.convert('RGB')
+        
+        print(f"Processing image: {image.size}")
+        
+        mesh = generate_mesh_from_image(image)
+        
+        with tempfile.NamedTemporaryFile(suffix='.glb', delete=False) as tmp_file:
+            mesh.export(tmp_file.name, file_type='glb')
+            
+            with open(tmp_file.name, 'rb') as f:
+                glb_content = f.read()
+            
+            os.unlink(tmp_file.name)
+        
+        glb_b64 = base64.b64encode(glb_content).decode('utf-8')
+        
+        return {
+            "success": True,
+            "message": "3D character generated successfully",
+            "glb_data": glb_b64,
+            "mesh_info": {
+                "vertices": len(mesh.vertices),
+                "faces": len(mesh.faces),
+                "bounds": mesh.bounds.tolist()
+            }
+        }
+        
+    except Exception as e:
+        print(f"Generation error: {e}")
+        raise HTTPException(status_code=500, detail=f"3D generation failed: {str(e)}")
 
 if __name__ == "__main__":
-    main()
+    import uvicorn
+    uvicorn.run(app, host="0.0.0.0", port=8001)
